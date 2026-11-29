@@ -1766,3 +1766,45 @@ html[data-custom-bg="on"] .login-side { background: transparent; }
 html[data-custom-bg="on"] .login-card { background: var(--glass-tint); backdrop-filter: blur(24px) saturate(1.12); }
 html[data-custom-bg="on"] .login-tabs { background: color-mix(in srgb, var(--surface-high) 8%, transparent); }
 html[data-custom-bg="on"] .login-tabs button.selected { background: color-mix(in srgb, var(--primary-container) 24%, transparent); }
+
+/* --- flat pass -----------------------------------------------------------
+   壁纸模式下不再使用任何毛玻璃/半透明底色：卡片、列表行、胶囊、分段器、
+   输入框、表格头、登录卡一律透明，只保留描边；选中态只留内描边环。
+   弹窗/菜单/Toast 因为是浮在内容之上的层，改为不透明深色底，保证可读性。 */
+
+html[data-custom-bg="on"] :is(.card, .card.hero, .insight-card, .about-hero, .about-person,
+  .run-card, .pkg, .pkg.featured, .credit-hero, .stat, .pstat, .detail-cell, .social-empty,
+  .notif, .key-row, .relation-row, .creator-work, .gen-row, .detail-prompt, .upd-pop-notes,
+  .advanced-inner, .seg, .credit-pill, .stepper, .field-box, .field-box.bare, .code-box,
+  .pill, .login-card, .table-wrap, .cover-table th, .media-card .meta, .hero-tile,
+  .latest-stage, .custom-bg-preview.is-empty, .banner) {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+html[data-custom-bg="on"] :is(.notif.unread, .relation-row:hover, .pstat.click:hover,
+  .card.click:hover, .credit-pill:hover, .rail-item:hover, .seg-item:hover,
+  .field-box:focus-within, .field-box.bare:focus-within) {
+  background: transparent;
+}
+
+html[data-custom-bg="on"] :is(.rail-item.active, .seg-item.selected, .account-row.active,
+  .chip.selected, .btn.outlined.liked) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 34%, transparent);
+}
+
+html[data-custom-bg="on"] :is(.dialog, .menu) {
+  background: var(--surface-high);
+  backdrop-filter: none;
+}
+html[data-custom-bg="on"] .toast { background: var(--inverse-surface); backdrop-filter: none; }
+html[data-custom-bg="on"] .toast.err { background: var(--error-container); }
+html[data-custom-bg="on"] .scrim { backdrop-filter: none; }
+
+/* 图片上的悬浮控件保留暗色底（否则压不住照片），但去掉模糊 */
+:is(.media-card .hoverbar .icon-btn, .latest-tag, .latest-save, .custom-bg-tag, .gen-overlay) {
+  backdrop-filter: none;
+}
+html[data-custom-bg="on"] :is(.card.hero::before, .credit-hero::before, .about-hero::before) { opacity: 0; }
+html[data-custom-bg="on"] :is(.latest-flag, .new-corner) { backdrop-filter: none; }
