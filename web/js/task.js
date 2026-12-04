@@ -140,7 +140,10 @@ export async function openTaskSheet(id) {
       UI.toast('已删除', 'ok');
       let result = 'ok';
       try {
-        await api('/local/generations/' + encodeURIComponent(item.id), { method: 'DELETE', timeout: 12000 });
+        // The local DELETE route allows 40s for the upstream call. Waiting 12s
+        // used to abort slow video deletes and leave a false "ERR" in the
+        // request log; 45s lets the handler return a real status.
+        await api('/local/generations/' + encodeURIComponent(item.id), { method: 'DELETE', timeout: 45000 });
       } catch (e) {
         if (e.code === 'CLIENT_TIMEOUT') {
           result = 'pending';

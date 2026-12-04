@@ -66,9 +66,21 @@ function videoSpec() {
   return variants.find((v) => v.id === S.compose.variant) || variants[0];
 }
 
+// 上游目录是 workflowFormat 的唯一来源：只有模型声明了 workflowFormats
+// 才提交该字段。奶龙-sana 这类没有工作流的模型必须完全不传，否则上游
+// 会以 "does not support the requested workflow" 拒绝。
+function workflowIds(vm = currentVideoModel()) {
+  return (vm?.workflowFormats || [])
+    .map((w) => (typeof w === 'string' ? w : w?.id))
+    .filter(Boolean);
+}
+
 function workflowEntry() {
   const vm = currentVideoModel();
-  return (vm?.workflowFormats || []).find((w) => w.id === S.compose.workflowFormat) || null;
+  const id = S.compose.workflowFormat;
+  const hit = (vm?.workflowFormats || []).find((w) => (typeof w === 'string' ? w : w?.id) === id);
+  if (!hit) return null;
+  return typeof hit === 'string' ? { id: hit, mode: hit } : hit;
 }
 
 function imageCost() {
@@ -547,7 +559,8 @@ async function doGenerate(view) {
     const spec = videoSpec();
     fd.set('model', c.videoModel);
     if (videoVariants(vm).length && c.variant) fd.set('variant', c.variant);
-    fd.set('workflowFormat', c.workflowFormat);
+    const wfs = workflowIds(vm);
+    if (wfs.length) fd.set('workflowFormat', wfs.includes(c.workflowFormat) ? c.workflowFormat : wfs[0]);
     if (c.duration) fd.set('duration', c.duration);
     if (c.fps) fd.set('fps', String(c.fps));
     if (c.ratio) fd.set('ratio', c.ratio);
@@ -891,7 +904,7 @@ export const createActions = {
       const variants = videoVariants(vm);
       S.compose.variant = variants[0]?.id || '';
       applyVideoSpec(videoSpec());
-      S.compose.workflowFormat = vm.workflowFormats?.[0]?.id || 't2v';
+      S.compose.workflowFormat = workflowIds(vm)[0] || '';
     }
     const limit = refLimit();
     if (S.compose.mode === 'image' && limit > 0 && S.refs.length > limit) {

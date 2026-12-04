@@ -175,7 +175,8 @@ function workThumb(item) {
   const image = UI.assetImageURL(asset) || UI.mediaURL(rawThumb);
   const video = UI.proxyMediaURL(asset?.url || item.previewVideoUrl);
   if (item.mode === 'video' && video) {
-    return `<video src="${video}"${image ? ` poster="${image}"` : ''} muted playsinline preload="metadata"></video>`;
+    const src = `${video}${video.includes('#') ? '' : '#t=0.1'}`;
+    return `<video src="${UI.esc(src)}"${image ? ` poster="${image}"` : ''} muted playsinline preload="metadata"></video>`;
   }
   if (image) {
     const fallback = UI.proxyMediaURL(rawThumb || asset?.url || '');

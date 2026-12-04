@@ -69,6 +69,32 @@ func TestGenerateVideoExtraFieldsMultipart(t *testing.T) {
 	}
 }
 
+func TestGenerateVideoOmitsEmptyWorkflow(t *testing.T) {
+	var got map[string]any
+	c, done := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	})
+	defer done()
+
+	// 奶龙-sana 没有 workflowFormats；提交时必须完全不带这个字段，
+	// 否则上游返回 "does not support the requested workflow"。
+	_, err := c.GenerateVideo(context.Background(), VideoOptions{
+		Prompt: "a cat", Model: "fastvidgen", Duration: "5s", FPS: 24,
+	})
+	if err != nil {
+		t.Fatalf("GenerateVideo: %v", err)
+	}
+	if _, ok := got["workflowFormat"]; ok {
+		t.Fatalf("empty workflowFormat must be omitted: %+v", got)
+	}
+	if got["duration"] != "5s" || got["fps"] != float64(24) {
+		t.Fatalf("declared params missing: %+v", got)
+	}
+}
+
 func TestCleanExtraFiltersUnsafeKeys(t *testing.T) {
 	in := map[string]string{
 		"cameraMotion": "pan",

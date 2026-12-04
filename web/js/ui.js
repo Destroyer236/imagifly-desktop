@@ -432,6 +432,7 @@ export function taskCard(item) {
   const isVideo = item.mode === 'video';
   const asset = item.assets?.[0];
   const rawThumb = thumbURL(item);
+  const poster = isVideo ? mediaURL(item.previewThumbnailUrl || asset?.thumbnailUrl || '') : '';
   const thumb = isVideo
     ? proxyMediaURL(rawThumb)
     : (assetImageURL(asset) || mediaURL(rawThumb));
@@ -443,7 +444,7 @@ export function taskCard(item) {
   const name = `imagifly-${item.model || 'gen'}-${String(item.id || '').slice(-6)}`;
   return `<div class="media-card" data-act="open-task" data-id="${esc(item.id)}" tabindex="0" role="button" aria-label="作品 ${esc(item.id)}">
     <div class="frame">
-      ${thumb ? (isVideo ? `<video src="${thumb}" muted loop preload="metadata"></video>` : `<img src="${thumb}" loading="lazy" decoding="async" alt=""${imageFallback ? ` data-fallback="${esc(imageFallback)}"` : ''}>`) : `<div class="ph">${icon(isVideo ? 'movie' : 'image', 36)}</div>`}
+      ${thumb ? (isVideo ? `<div class="video-ph">${icon('movie', 30)}<span>视频</span></div><video src="${esc(thumb)}${thumb.includes('#') ? '' : '#t=0.1'}"${poster ? ` poster="${esc(poster)}"` : ''} muted loop playsinline preload="metadata"></video>` : `<img src="${thumb}" loading="lazy" decoding="async" alt=""${imageFallback ? ` data-fallback="${esc(imageFallback)}"` : ''}>`) : `<div class="ph">${icon(isVideo ? 'movie' : 'image', 36)}</div>`}
       ${running ? `<div class="gen-overlay">${wavyRing(52, 2.6, 8, 6)}<span>${esc(elapsedText(item))}</span></div>` : ''}
       ${failed ? `<div class="gen-overlay failed">${icon('cloudOff', 30)}<span>生成失败</span></div>` : ''}
       <span class="status">${statusPill(item)}</span>
@@ -472,6 +473,21 @@ export function elapsedText(item) {
   return `${secs}s`;
 }
 
+// Video posters are not provided by the tasks API. Keep the placeholder until
+// the first frame is decoded, then fade the <video> in (CSS opacity 0 → 1).
+export function bindVideoThumbs(root) {
+  if (!root) return;
+  root.querySelectorAll('.media-card video').forEach((video) => {
+    const show = () => video.classList.add('ready');
+    video.addEventListener('loadeddata', show, { once: true });
+    video.addEventListener('seeked', show, { once: true });
+    video.addEventListener('loadedmetadata', () => {
+      if (video.currentTime < 0.05) video.currentTime = 0.12;
+    });
+    if (video.readyState >= 2) show();
+  });
+}
+
 export function paintTaskGrid(container, items, badgeIds = []) {
   if (!container) return;
   const visible = visibleTasks(items);
@@ -480,6 +496,7 @@ export function paintTaskGrid(container, items, badgeIds = []) {
     return;
   }
   container.innerHTML = visible.map(taskCard).join('');
+  bindVideoThumbs(container);
   const keys = new Set((Array.isArray(badgeIds) ? badgeIds : [badgeIds])
     .map((v) => String(v || ''))
     .filter(Boolean));

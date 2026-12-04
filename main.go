@@ -22,7 +22,7 @@ import (
 //go:embed web
 var webBundle embed.FS
 
-const version = "1.2.35"
+const version = "1.2.36"
 
 func main() {
 	enableDPIAwareness()

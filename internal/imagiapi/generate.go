@@ -156,20 +156,31 @@ func (c *Client) GenerateVideo(ctx context.Context, o VideoOptions) (json.RawMes
 	idem := fmt.Sprintf("%s:%d", o.SubmissionID, o.RequestIndex)
 
 	fields := map[string]any{
-		"prompt":         o.Prompt,
+		"prompt":       o.Prompt,
+		"model":        o.Model,
+		"requestIndex": o.RequestIndex,
+		"requestCount": o.RequestCount,
+		"submissionId": o.SubmissionID,
+	}
+	// Optional fields are only sent when they have a value. Models differ in
+	// which parameters they accept (for example 奶龙-sana has no workflow at
+	// all), so an absent field is safer than an empty one.
+	for key, value := range map[string]string{
 		"negativePrompt": o.NegativePrompt,
-		"model":          o.Model,
 		"variant":        o.Variant,
 		"workflowFormat": o.WorkflowFormat,
 		"duration":       o.Duration,
-		"fps":            o.FPS,
 		"size":           o.Size,
 		"ratio":          o.Ratio,
 		"quality":        o.Quality,
-		"requestIndex":   o.RequestIndex,
-		"requestCount":   o.RequestCount,
-		"submissionId":   o.SubmissionID,
 		"batchId":        o.BatchID,
+	} {
+		if strings.TrimSpace(value) != "" {
+			fields[key] = value
+		}
+	}
+	if o.FPS != 0 {
+		fields["fps"] = o.FPS
 	}
 	if o.Seed != 0 {
 		fields["seed"] = o.Seed
