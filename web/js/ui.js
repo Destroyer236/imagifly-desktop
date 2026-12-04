@@ -445,7 +445,7 @@ export function taskCard(item) {
   return `<div class="media-card" data-act="open-task" data-id="${esc(item.id)}" tabindex="0" role="button" aria-label="作品 ${esc(item.id)}">
     <div class="frame">
       ${thumb ? (isVideo ? `<div class="video-ph">${icon('movie', 30)}<span>视频</span></div><video src="${esc(thumb)}${thumb.includes('#') ? '' : '#t=0.1'}"${poster ? ` poster="${esc(poster)}"` : ''} muted loop playsinline preload="metadata"></video>` : `<img src="${thumb}" loading="lazy" decoding="async" alt=""${imageFallback ? ` data-fallback="${esc(imageFallback)}"` : ''}>`) : `<div class="ph">${icon(isVideo ? 'movie' : 'image', 36)}</div>`}
-      ${running ? `<div class="gen-overlay">${wavyRing(52, 2.6, 8, 6)}<span>${esc(elapsedText(item))}</span></div>` : ''}
+      ${running ? `<div class="gen-overlay">${wavyRing(52, 2.6, 8, 6)}${elapsedSpan(item)}</div>` : ''}
       ${failed ? `<div class="gen-overlay failed">${icon('cloudOff', 30)}<span>生成失败</span></div>` : ''}
       <span class="status">${statusPill(item)}</span>
       <span class="pill dark badge-type">${icon(isVideo ? 'movie' : 'image', 12)}${isVideo ? '视频' : '图片'}</span>
@@ -458,19 +458,48 @@ export function taskCard(item) {
       <div class="line1"><span class="name">${esc(shortPrompt(item.prompt, 34))}</span></div>
       <div class="sub">
         <span>${esc(modelLabel(item.model))}</span>
-        <span>${esc(timeAgo(item.createdAt))}</span>
+        <span data-ago="${esc(item.createdAt)}">${esc(timeAgo(item.createdAt))}</span>
         ${cost ? `<span>${fmtNum(cost)} 额度</span>` : ''}
       </div>
     </div>
   </div>`;
 }
 
-export function elapsedText(item) {
-  const start = new Date(item.createdAt).getTime();
+export function elapsedFrom(start, model) {
   const secs = Math.max(0, Math.floor((Date.now() - start) / 1000));
-  const expected = S.durations?.[item.model];
+  const expected = S.durations?.[model];
   if (expected) return `${secs}s / 约 ${Math.round(expected / 1000)}s`;
   return `${secs}s`;
+}
+
+export function elapsedText(item) {
+  return elapsedFrom(new Date(item.createdAt).getTime(), item.model);
+}
+
+// One shared 1s ticker drives every running card and the detail sheet. It only
+// rewrites text nodes, so video posters and decoded frames are never reloaded.
+let elapsedTimer = null;
+export function startElapsedTicker() {
+  if (elapsedTimer) return;
+  let tick = 0;
+  elapsedTimer = setInterval(() => {
+    document.querySelectorAll('[data-elapsed]').forEach((el) => {
+      const start = Number(el.dataset.start);
+      if (!Number.isFinite(start) || start <= 0) return;
+      el.textContent = elapsedFrom(start, el.dataset.model || '');
+    });
+    if (++tick % 30 === 0) {
+      document.querySelectorAll('[data-ago]').forEach((el) => {
+        if (el.dataset.ago) el.textContent = timeAgo(el.dataset.ago);
+      });
+    }
+  }, 1000);
+}
+
+export function elapsedSpan(item) {
+  const start = new Date(item.createdAt).getTime();
+  const attr = Number.isFinite(start) && start > 0 ? String(start) : '';
+  return `<span data-elapsed data-start="${attr}" data-model="${esc(item.model)}">${esc(elapsedText(item))}</span>`;
 }
 
 // Video posters are not provided by the tasks API. Keep the placeholder until
@@ -488,18 +517,35 @@ export function bindVideoThumbs(root) {
   });
 }
 
+function gridSignature(items, keys) {
+  const rows = items.map((t) => [
+    t.id, t.status, t.mode, t.model, t.moderationStatus || '',
+    t.cost || 0, t.prompt || '', t.createdAt || '',
+    t.previewThumbnailUrl || '', t.previewVideoUrl || '',
+    (t.assets || []).map((a) => `${a?.url || ''},${a?.thumbnailUrl || ''}`).join(';'),
+  ].join('\u0001'));
+  return rows.join('\u0002') + '\u0003' + [...keys].join(',');
+}
+
 export function paintTaskGrid(container, items, badgeIds = []) {
   if (!container) return;
   const visible = visibleTasks(items);
-  if (!visible.length) {
-    container.innerHTML = emptyState('image', '还没有作品', '写下第一段提示词，生成结果会出现在这里。');
-    return;
-  }
-  container.innerHTML = visible.map(taskCard).join('');
-  bindVideoThumbs(container);
   const keys = new Set((Array.isArray(badgeIds) ? badgeIds : [badgeIds])
     .map((v) => String(v || ''))
     .filter(Boolean));
+  // Polling every 3s must not rebuild the grid: replacing the nodes makes every
+  // <video> reload and flash its poster. Skip when nothing card-visible changed;
+  // the 1s ticker updates elapsed time separately.
+  const sig = gridSignature(visible, keys);
+  if (container.dataset.gridSig === sig) return;
+  if (!visible.length) {
+    container.innerHTML = emptyState('image', '还没有作品', '写下第一段提示词，生成结果会出现在这里。');
+    container.dataset.gridSig = sig;
+    return;
+  }
+  container.innerHTML = visible.map(taskCard).join('');
+  container.dataset.gridSig = sig;
+  bindVideoThumbs(container);
   if (!keys.size) return;
   for (const card of container.querySelectorAll('.media-card')) {
     if (!keys.has(String(card.dataset.id))) continue;
@@ -514,7 +560,7 @@ export function activeCard(item) {
     <div class="ring">${wavyRing(46, 2.4, 8)}</div>
     <div class="info">
       <div class="t">${esc(shortPrompt(item.prompt, 44))}</div>
-      <div class="s">${esc(modelLabel(item.model))} · ${esc(elapsedText(item))}</div>
+      <div class="s">${esc(modelLabel(item.model))} · ${elapsedSpan(item)}</div>
     </div>
     <button class="icon-btn sm" data-act="open-task" data-id="${esc(item.id)}" data-tip="查看">${icon('chevronRight', 18)}</button>
   </div>`;

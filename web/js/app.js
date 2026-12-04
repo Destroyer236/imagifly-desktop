@@ -164,6 +164,7 @@ async function enterApp() {
   if (!booted) {
     booted = true;
     UI.initRipple();
+    UI.startElapsedTicker();
     document.addEventListener('click', onGlobalClick);
     a11yObserver.observe(app, { childList: true, subtree: true });
   }

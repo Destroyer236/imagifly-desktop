@@ -63,7 +63,7 @@ export async function openTaskSheet(id) {
           <p class="detail-prompt">${UI.esc(item.prompt || '（无提示词）')}</p>
           ${item.negativePrompt ? `<div class="detail-neg"><span>反向提示词</span>${UI.esc(item.negativePrompt)}</div>` : ''}
           ${item.status === 'failed' && item.error ? `<div class="banner error">${icon('alert', 20)}<div>${UI.esc(item.error)}</div></div>` : ''}
-          ${item.status === 'generating' ? `<div class="gen-row">${UI.wavyRing(44, 2.6, 8)}<div><div class="t">正在生成</div><div class="s">${UI.esc(UI.elapsedText(item))}</div></div></div>` : ''}
+          ${item.status === 'generating' ? `<div class="gen-row">${UI.wavyRing(44, 2.6, 8)}<div><div class="t">正在生成</div><div class="s">${UI.elapsedSpan(item)}</div></div></div>` : ''}
           <div class="kv-grid">
             <div><div class="k">模型</div><div class="v">${UI.esc(modelLabel(item.model))}</div></div>
             <div><div class="k">尺寸</div><div class="v">${UI.esc(item.size || '—')}</div></div>

@@ -728,8 +728,12 @@ function paintLatest(item) {
   const meta = document.getElementById('latestMeta');
   if (!sect || !stage) return;
   if (meta) meta.textContent = `${modelLabel(item.model)} · ${UI.shortPrompt(item.prompt, 72)}`;
-  stage.dataset.id = item.id;
-  stage.innerHTML = latestStageHTML(item);
+  // The 3s task poll must not replace the <video> node: doing so restarts the
+  // clip and flashes the poster. Only rebuild when the revealed item changes.
+  if (stage.dataset.id !== String(item.id)) {
+    stage.dataset.id = item.id;
+    stage.innerHTML = latestStageHTML(item);
+  }
   sect.hidden = false;
 }
 
