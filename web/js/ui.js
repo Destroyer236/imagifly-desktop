@@ -444,7 +444,7 @@ export function taskCard(item) {
   const name = `imagifly-${item.model || 'gen'}-${String(item.id || '').slice(-6)}`;
   return `<div class="media-card" data-act="open-task" data-id="${esc(item.id)}" tabindex="0" role="button" aria-label="作品 ${esc(item.id)}">
     <div class="frame">
-      ${thumb ? (isVideo ? `<div class="video-ph">${icon('movie', 30)}<span>视频</span></div><video src="${esc(thumb)}${thumb.includes('#') ? '' : '#t=0.1'}"${poster ? ` poster="${esc(poster)}"` : ''} muted loop playsinline preload="metadata"></video>` : `<img src="${thumb}" loading="lazy" decoding="async" alt=""${imageFallback ? ` data-fallback="${esc(imageFallback)}"` : ''}>`) : `<div class="ph">${icon(isVideo ? 'movie' : 'image', 36)}</div>`}
+      ${thumb ? (isVideo ? `<div class="video-ph">${icon('movie', 30)}<span>视频</span></div><video data-src="${esc(thumb)}${thumb.includes('#') ? '' : '#t=0.1'}"${poster ? ` poster="${esc(poster)}"` : ''} muted loop playsinline preload="metadata"></video>` : `<img src="${thumb}" loading="lazy" decoding="async" alt=""${imageFallback ? ` data-fallback="${esc(imageFallback)}"` : ''}>`) : `<div class="ph">${icon(isVideo ? 'movie' : 'image', 36)}</div>`}
       ${running ? `<div class="gen-overlay">${wavyRing(52, 2.6, 8, 6)}${elapsedSpan(item)}</div>` : ''}
       ${failed ? `<div class="gen-overlay failed">${icon('cloudOff', 30)}<span>生成失败</span></div>` : ''}
       <span class="status">${statusPill(item)}</span>
@@ -504,27 +504,62 @@ export function elapsedSpan(item) {
 
 // Video posters are not provided by the tasks API. Keep the placeholder until
 // the first frame is decoded, then fade the <video> in (CSS opacity 0 → 1).
+// Offscreen cards only fetch metadata when they approach the viewport, so a
+// 24-item grid no longer opens 24 range requests on first paint.
+let videoObserver = null;
+
+function loadVideoThumb(video) {
+  if (!video.getAttribute('src') && video.dataset.src) video.setAttribute('src', video.dataset.src);
+  const show = () => video.classList.add('ready');
+  video.addEventListener('loadeddata', show, { once: true });
+  video.addEventListener('seeked', show, { once: true });
+  video.addEventListener('loadedmetadata', () => {
+    if (video.currentTime < 0.05) video.currentTime = 0.12;
+  });
+  if (video.readyState >= 2) show();
+}
+
 export function bindVideoThumbs(root) {
   if (!root) return;
-  root.querySelectorAll('.media-card video').forEach((video) => {
-    const show = () => video.classList.add('ready');
-    video.addEventListener('loadeddata', show, { once: true });
-    video.addEventListener('seeked', show, { once: true });
-    video.addEventListener('loadedmetadata', () => {
-      if (video.currentTime < 0.05) video.currentTime = 0.12;
-    });
-    if (video.readyState >= 2) show();
+  const videos = root.querySelectorAll('.media-card video');
+  if (!('IntersectionObserver' in window)) {
+    videos.forEach(loadVideoThumb);
+    return;
+  }
+  if (!videoObserver) {
+    videoObserver = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        videoObserver.unobserve(e.target);
+        loadVideoThumb(e.target);
+      }
+    }, { rootMargin: '300px 0px' });
+  }
+  videos.forEach((video) => {
+    if (video.dataset.videoBound === '1') return;
+    video.dataset.videoBound = '1';
+    videoObserver.observe(video);
   });
 }
 
-function gridSignature(items, keys) {
-  const rows = items.map((t) => [
+function itemSignature(t, keys) {
+  return [
     t.id, t.status, t.mode, t.model, t.moderationStatus || '',
     t.cost || 0, t.prompt || '', t.createdAt || '',
     t.previewThumbnailUrl || '', t.previewVideoUrl || '',
     (t.assets || []).map((a) => `${a?.url || ''},${a?.thumbnailUrl || ''}`).join(';'),
-  ].join('\u0001'));
-  return rows.join('\u0002') + '\u0003' + [...keys].join(',');
+    keys.has(String(t.id)) ? 'new' : '',
+  ].join('\u0001');
+}
+
+function gridSignature(items, keys) {
+  return items.map((t) => itemSignature(t, keys)).join('\u0002');
+}
+
+function cardNode(item) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = taskCard(item).trim();
+  return tpl.content.firstElementChild;
 }
 
 export function paintTaskGrid(container, items, badgeIds = []) {
@@ -543,12 +578,48 @@ export function paintTaskGrid(container, items, badgeIds = []) {
     container.dataset.gridSig = sig;
     return;
   }
-  container.innerHTML = visible.map(taskCard).join('');
+  // First paint (or coming back from the empty state): build all cards.
+  if (!container.querySelector('.media-card')) {
+    container.innerHTML = visible.map(taskCard).join('');
+  } else {
+    // Only replace cards whose visible data changed. A task finishing now
+    // rebuilds exactly one card instead of the whole page.
+    const existing = new Map(
+      [...container.querySelectorAll(':scope > .media-card')].map((el) => [el.dataset.id, el]),
+    );
+    const wanted = new Set(visible.map((t) => String(t.id)));
+    for (const [id, el] of existing) {
+      if (!wanted.has(id)) el.remove();
+    }
+    let ref = container.firstElementChild;
+    for (const item of visible) {
+      const id = String(item.id);
+      const csig = itemSignature(item, keys);
+      let card = existing.get(id);
+      if (!card || card.dataset.cardSig !== csig) {
+        const fresh = cardNode(item);
+        fresh.dataset.cardSig = csig;
+        if (card) {
+          if (card === ref) ref = card.nextElementSibling;
+          card.replaceWith(fresh);
+        } else {
+          container.insertBefore(fresh, ref);
+        }
+        card = fresh;
+      }
+      if (card !== ref) container.insertBefore(card, ref);
+      ref = card.nextElementSibling;
+    }
+  }
   container.dataset.gridSig = sig;
+  for (const card of container.querySelectorAll('.media-card')) {
+    const item = visible.find((t) => String(t.id) === card.dataset.id);
+    if (item) card.dataset.cardSig = itemSignature(item, keys);
+  }
   bindVideoThumbs(container);
   if (!keys.size) return;
   for (const card of container.querySelectorAll('.media-card')) {
-    if (!keys.has(String(card.dataset.id))) continue;
+    if (!keys.has(String(card.dataset.id)) || card.classList.contains('is-new')) continue;
     card.classList.add('is-new');
     const frame = card.querySelector('.frame');
     if (frame) frame.insertAdjacentHTML('beforeend', '<span class="new-corner">NEW</span>');

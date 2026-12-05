@@ -18,7 +18,8 @@ export async function renderLibrary(view) {
   const body = view.querySelector('#libraryBody');
   if (tab === 'recent') {
     paintRecent(body);
-    R.refreshTasks(true).then(() => paintRecent(body)).catch(() => {});
+    // Refresh in place; rebuilding the whole body would remount every thumbnail.
+    R.refreshTasks(true).then(() => updateLibraryTasks()).catch(() => {});
   } else {
     await loadGallery(body);
   }
