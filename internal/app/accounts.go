@@ -23,7 +23,11 @@ type storedAccount struct {
 	AvatarURL *string `json:"avatarUrl,omitempty"`
 	Plan      string  `json:"plan,omitempty"`
 	Session   string  `json:"session"`
-	AddedAt   string  `json:"addedAt,omitempty"`
+	// Expired marks a cookie the upstream rejected. The profile is kept so the
+	// login form can prefill the email and the switcher still lists the account;
+	// only the session is unusable until a fresh login upserts it.
+	Expired bool   `json:"expired,omitempty"`
+	AddedAt string `json:"addedAt,omitempty"`
 }
 
 type accountBook struct {
@@ -38,6 +42,7 @@ type accountView struct {
 	AvatarURL *string `json:"avatarUrl,omitempty"`
 	Plan      string  `json:"plan,omitempty"`
 	Active    bool    `json:"active"`
+	Expired   bool    `json:"expired"`
 	AddedAt   string  `json:"addedAt,omitempty"`
 }
 
@@ -164,6 +169,60 @@ func (b *accountBook) find(id string) *storedAccount {
 	return nil
 }
 
+// accountKey identifies an account across reloads. Legacy records created
+// before user IDs were stored only have a session cookie.
+func accountKey(a *storedAccount) string {
+	if a == nil {
+		return ""
+	}
+	if a.ID != "" {
+		return "id:" + a.ID
+	}
+	return "session:" + a.Session
+}
+
+// loginCandidate returns the next account whose cookie may still work,
+// preferring the active selection. Expired accounts and keys already tried in
+// the current validation pass are skipped.
+func (b *accountBook) loginCandidate(tried map[string]bool) (storedAccount, bool) {
+	if b == nil || len(b.Accounts) == 0 {
+		return storedAccount{}, false
+	}
+	var fallback *storedAccount
+	for i := range b.Accounts {
+		a := &b.Accounts[i]
+		if a.Expired || tried[accountKey(a)] {
+			continue
+		}
+		if b.ActiveID != "" && a.ID == b.ActiveID {
+			return *a, true
+		}
+		if b.ActiveID == "" && i == 0 {
+			return *a, true
+		}
+		if fallback == nil {
+			fallback = a
+		}
+	}
+	if fallback != nil {
+		return *fallback, true
+	}
+	return storedAccount{}, false
+}
+
+func (b *accountBook) markExpired(key string) bool {
+	if b == nil || key == "" {
+		return false
+	}
+	for i := range b.Accounts {
+		if accountKey(&b.Accounts[i]) == key {
+			b.Accounts[i].Expired = true
+			return true
+		}
+	}
+	return false
+}
+
 func (b *accountBook) upsert(user *imagiapi.User, billing *imagiapi.Billing, session string, activate bool) *storedAccount {
 	session = strings.TrimSpace(session)
 	if b == nil || user == nil || session == "" {
@@ -188,6 +247,7 @@ func (b *accountBook) upsert(user *imagiapi.User, billing *imagiapi.Billing, ses
 	target.Email = user.Email
 	target.AvatarURL = user.AvatarURL
 	target.Session = session
+	target.Expired = false
 	if target.Plan == "" {
 		target.Plan = "free"
 	}
@@ -267,6 +327,7 @@ func (b *accountBook) view() accountsView {
 			AvatarURL: a.AvatarURL,
 			Plan:      a.Plan,
 			Active:    active == a || (active != nil && a.ID != "" && active.ID == a.ID),
+			Expired:   a.Expired,
 			AddedAt:   a.AddedAt,
 		})
 	}

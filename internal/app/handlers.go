@@ -36,18 +36,22 @@ func (s *Server) handleSession(ctx context.Context, r *http.Request) (any, error
 		return empty, nil
 	}
 
-	// Try the selected account first. If its cookie expired, drop it and fall
-	// through to the next remembered account instead of showing a blank login.
-	for attempt := 0; attempt < len(book.Accounts); attempt++ {
+	// Validate remembered cookies, starting with the active account and then
+	// any other usable account. Expired cookies are marked, not deleted: the
+	// saved email/name stays available for prefill and the switcher.
+	tried := map[string]bool{}
+	for {
 		s.accountsMu.Lock()
 		book = loadAccountBook()
-		active := book.active()
-		if active == nil {
+		cand, ok := book.loginCandidate(tried)
+		if !ok {
 			s.accountsMu.Unlock()
 			break
 		}
-		s.API.SetSession(active.Session)
+		key := accountKey(&cand)
+		s.API.SetSession(cand.Session)
 		s.accountsMu.Unlock()
+		tried[key] = true
 
 		var me *imagiapi.SessionResponse
 		var err error
@@ -60,19 +64,11 @@ func (s *Server) handleSession(ctx context.Context, r *http.Request) (any, error
 			if !imagiapi.IsAuthError(err) {
 				return nil, err
 			}
-			s.accountsMu.Lock()
-			book = loadAccountBook()
-			book.removeActive()
-			_ = saveAccountBook(book)
-			s.accountsMu.Unlock()
+			s.markAccountExpired(key)
 			continue
 		}
 		if me.User == nil {
-			s.accountsMu.Lock()
-			book = loadAccountBook()
-			book.removeActive()
-			_ = saveAccountBook(book)
-			s.accountsMu.Unlock()
+			s.markAccountExpired(key)
 			continue
 		}
 		s.accountsMu.Lock()
@@ -87,11 +83,20 @@ func (s *Server) handleSession(ctx context.Context, r *http.Request) (any, error
 	return empty, nil
 }
 
+func (s *Server) markAccountExpired(key string) {
+	s.accountsMu.Lock()
+	defer s.accountsMu.Unlock()
+	book := loadAccountBook()
+	if book.markExpired(key) {
+		_ = saveAccountBook(book)
+	}
+}
+
 func (s *Server) handleAccounts(ctx context.Context, r *http.Request) (any, error) {
 	s.accountsMu.Lock()
 	defer s.accountsMu.Unlock()
 	book := loadAccountBook()
-	if active := book.active(); active != nil && s.API.Session() == "" {
+	if active := book.active(); active != nil && !active.Expired && s.API.Session() == "" {
 		s.API.SetSession(active.Session)
 	}
 	return book.view(), nil

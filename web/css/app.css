@@ -1343,6 +1343,49 @@ a.link { color: var(--primary); }
 .login-card .row { display: flex; gap: 10px; align-items: center; }
 .login-foot { font-size: 11px; color: var(--on-surface-variant); line-height: 17px; border-top: 1px solid var(--outline-variant); padding-top: 12px; }
 
+/* 登录页：本机已保存账号、邮箱清除与“使用其他邮箱” */
+.lg-saved { display: flex; flex-direction: column; gap: 8px; margin-top: -4px; }
+.lg-saved-label { font-size: 11px; color: var(--on-surface-variant); }
+.lg-acct-list { display: flex; flex-direction: column; gap: 6px; }
+.lg-acct {
+  display: flex; align-items: center; gap: 4px;
+  border: 1px solid var(--outline-variant); border-radius: var(--r-md);
+  background: var(--surface-high); padding: 3px 4px 3px 10px;
+}
+.lg-acct-fill {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px;
+  border: 0; background: transparent; color: var(--on-surface);
+  text-align: left; padding: 7px 2px; cursor: pointer; border-radius: var(--r-sm, 8px);
+}
+.lg-acct-fill svg { width: 17px; height: 17px; flex: none; color: var(--on-surface-variant); }
+.lg-acct-mail { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-acct-tag {
+  flex: none; font-size: 10px; line-height: 1; padding: 4px 7px;
+  border-radius: var(--r-full); color: var(--on-surface-variant);
+  background: var(--surface-highest);
+}
+.lg-acct-tag.expired { color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
+.lg-acct-del {
+  flex: none; width: 32px; height: 32px; border: 0; border-radius: var(--r-full);
+  background: transparent; color: var(--on-surface-variant);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.lg-acct-del svg { width: 16px; height: 16px; }
+.lg-acct-del:hover { color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent); }
+.lg-field-clear {
+  flex: none; width: 26px; height: 26px; border: 0; border-radius: var(--r-full);
+  background: transparent; color: var(--on-surface-variant);
+  display: none; align-items: center; justify-content: center; cursor: pointer;
+}
+.lg-field-clear svg { width: 15px; height: 15px; }
+.field-box.has-value .lg-field-clear { display: inline-flex; }
+.lg-field-clear:hover { color: var(--on-surface); background: var(--surface-highest); }
+.lg-other {
+  align-self: flex-start; border: 0; background: transparent; cursor: pointer;
+  color: var(--primary); font-size: 12px; font-weight: 600; padding: 0 2px;
+}
+.lg-other:hover { text-decoration: underline; }
+
 /* --- coverage ------------------------------------------------------------ */
 .table-wrap { overflow: auto; max-height: 560px; border-radius: var(--r-md); border: 1px solid var(--outline-variant); }
 .dev-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }

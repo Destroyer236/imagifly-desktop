@@ -328,8 +328,13 @@ function showLogin() {
         <h2>欢迎回来</h2>
         <div class="hint">使用你的 imagifly.net 邮箱登录；还没有账号请先到 imagifly.net 注册</div>
         <div id="loginErr"></div>
-        <div class="field"><label>邮箱</label><div class="field-box">${icon('send', 18)}<input id="lgEmail" type="email" placeholder="user@example.com" autocomplete="username" required></div></div>
+        <div class="lg-saved" id="lgSaved" hidden>
+          <div class="lg-saved-label">本机账号 · 点击填充，× 可移除</div>
+          <div class="lg-acct-list" id="lgAcctList"></div>
+        </div>
+        <div class="field"><label>邮箱</label><div class="field-box">${icon('send', 18)}<input id="lgEmail" type="email" placeholder="user@example.com" autocomplete="username" list="lgEmailList" required><button type="button" class="lg-field-clear" id="lgClearEmail" aria-label="清除已填邮箱" tabindex="-1">${icon('close', 16)}</button></div><datalist id="lgEmailList"></datalist></div>
         <div class="field"><label>密码</label><div class="field-box">${icon('lock', 18)}<input id="lgPass" type="password" placeholder="••••••••" autocomplete="current-password" required></div></div>
+        <button type="button" class="lg-other" id="lgOtherEmail" hidden>使用其他邮箱登录</button>
         <button class="btn filled lg wide" id="lgSubmit" type="submit">登录</button>
         <div class="login-foot">本应用为第三方桌面客户端，与 imagifly 官方无隶属关系。登录即代表你同意该网站的服务条款；会话仅保存在本机。</div>
       </form>
@@ -358,11 +363,109 @@ function showLogin() {
       await afterLogin();
     } catch (err) {
       const info = { message: err.message, status: err.status };
-      errBox.innerHTML = `<div class="banner error">${icon('alert', 20)}<div>${UI.esc(info.message)}${info.status ? `（HTTP ${info.status}）` : ''}</div></div>`;
+      // 4xx 已有明确中文原因（邮箱或密码错误、限流等），不再追加技术状态码；
+      // 5xx/本地网络异常保留状态，方便排查。
+      const suffix = info.status && info.status >= 500 ? `（HTTP ${info.status}）` : '';
+      errBox.innerHTML = `<div class="banner error">${icon('alert', 20)}<div>${UI.esc(info.message)}${suffix}</div></div>`;
       submit.disabled = false;
       submit.innerHTML = old;
     }
   });
+
+  // 会话过期后账号资料仍保留在本机：自动回填上次邮箱避免用错账号（例如把
+  // 126 误填成 outlook），但输入框始终可改、可清空，也可以移除已保存账号。
+  const emailEl = app.querySelector('#lgEmail');
+  const passEl = app.querySelector('#lgPass');
+  const listEl = app.querySelector('#lgEmailList');
+  const savedEl = app.querySelector('#lgSaved');
+  const acctListEl = app.querySelector('#lgAcctList');
+  const clearEmailBtn = app.querySelector('#lgClearEmail');
+  const otherEmailBtn = app.querySelector('#lgOtherEmail');
+  let savedAccounts = [];
+
+  const syncClearBtn = () => {
+    emailEl.closest('.field-box')?.classList.toggle('has-value', !!emailEl.value);
+  };
+  const fillEmail = (email) => {
+    emailEl.value = email || '';
+    syncClearBtn();
+    passEl.value = '';
+    passEl.focus();
+  };
+  const preferredEmail = (list) => {
+    const active = list.find((a) => a.active) || list[0];
+    return active?.email || '';
+  };
+
+  function renderSavedAccounts() {
+    const usable = savedAccounts.filter((a) => a.email);
+    savedEl.hidden = usable.length === 0;
+    otherEmailBtn.hidden = usable.length === 0;
+    acctListEl.innerHTML = usable.map((a) => `
+      <div class="lg-acct" data-id="${UI.esc(a.id || '')}">
+        <button type="button" class="lg-acct-fill" data-email="${UI.esc(a.email)}">
+          <span class="lg-acct-ic">${icon('person', 17)}</span>
+          <span class="lg-acct-mail">${UI.esc(a.email)}</span>
+          ${a.expired ? '<span class="lg-acct-tag expired">已过期</span>'
+            : a.active ? '<span class="lg-acct-tag">当前</span>' : ''}
+        </button>
+        ${a.id ? `<button type="button" class="lg-acct-del" data-id="${UI.esc(a.id)}" title="从本机移除" aria-label="移除 ${UI.esc(a.email)}">${icon('trash', 16)}</button>` : ''}
+      </div>`).join('');
+
+    acctListEl.querySelectorAll('.lg-acct-fill').forEach((btn) => {
+      btn.addEventListener('click', () => fillEmail(btn.dataset.email));
+    });
+    acctListEl.querySelectorAll('.lg-acct-del').forEach((btn) => {
+      btn.addEventListener('click', () => removeSavedAccount(btn.dataset.id));
+    });
+  }
+
+  async function removeSavedAccount(id) {
+    const target = savedAccounts.find((a) => a.id === id);
+    if (!target) return;
+    const ok = await UI.confirmSheet({
+      title: '移除本机账号',
+      text: `将从本机删除 ${target.email} 的登录记录与保存的会话（不会删除网站账号，之后可重新登录）。`,
+      confirm: '移除',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await api('/local/accounts/' + encodeURIComponent(id), { method: 'DELETE' });
+      savedAccounts = Array.isArray(res?.accounts?.accounts)
+        ? res.accounts.accounts
+        : savedAccounts.filter((a) => a.id !== id);
+      const removedEmail = target.email;
+      renderSavedAccounts();
+      // 输入框还是被删账号的邮箱（或为空）时，自动换到剩余的上次账号；
+      // 用户已经手动改成别的邮箱则保留其输入。
+      if (!emailEl.value.trim() || emailEl.value.trim() === removedEmail) {
+        fillEmail(preferredEmail(savedAccounts));
+      }
+      UI.toast('已从本机移除该账号', 'ok');
+    } catch (e) {
+      UI.toast(e.message || '移除失败', 'error');
+    }
+  }
+
+  emailEl.addEventListener('input', syncClearBtn);
+  clearEmailBtn.addEventListener('click', () => {
+    fillEmail('');
+    emailEl.focus();
+  });
+  otherEmailBtn.addEventListener('click', () => {
+    fillEmail('');
+    emailEl.focus();
+  });
+
+  api('/local/accounts').then((data) => {
+    savedAccounts = Array.isArray(data?.accounts) ? data.accounts : [];
+    const emails = [...new Set(savedAccounts.map((a) => a.email).filter(Boolean))];
+    listEl.innerHTML = emails.map((e) => `<option value="${UI.esc(e)}"></option>`).join('');
+    renderSavedAccounts();
+    if (!emailEl.value.trim()) fillEmail(preferredEmail(savedAccounts));
+    syncClearBtn();
+  }).catch(() => {});
 }
 
 async function afterLogin() {

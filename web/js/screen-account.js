@@ -1160,7 +1160,8 @@ function addAccountSheet() {
       UI.toast(`已添加 ${res.user.name || res.user.email}`, 'ok');
       setTimeout(() => location.reload(), 350);
     } catch (e) {
-      errBox.innerHTML = `<div class="banner error">${icon('alert', 18)}<div>${UI.esc(e.message)}${e.status ? `（HTTP ${e.status}）` : ''}</div></div>`;
+      const suffix = e.status && e.status >= 500 ? `（HTTP ${e.status}）` : '';
+      errBox.innerHTML = `<div class="banner error">${icon('alert', 18)}<div>${UI.esc(e.message)}${suffix}</div></div>`;
       submit.disabled = false;
       submit.innerHTML = old;
     }

@@ -10,6 +10,8 @@ import (
 // upload failures, so never show the raw JSON body in a toast.
 var codeMessages = map[string]string{
 	"auth_required":                      "登录状态已失效，请重新登录",
+	"invalid_credentials":                "邮箱或密码不正确",
+	"invalid_login":                      "邮箱或密码不正确",
 	"no_session":                         "尚未登录，请先登录账号",
 	"no_cookie":                          "登录成功但未收到会话，请重试",
 	"forbidden":                          "没有权限执行此操作",
@@ -45,15 +47,19 @@ var codeMessages = map[string]string{
 // English (the auth forms do not localize) onto Chinese UI copy. Keys are
 // lowercased and stripped of trailing punctuation.
 var englishMessages = map[string]string{
-	"name must be at least 2 characters":                                    "昵称至少需要 2 个字符",
-	"please enter a valid email address":                                    "邮箱格式不正确，请检查后重试",
-	"passwords do not match":                                                "两次输入的密码不一致",
-	"password must be at least 8 characters":                                "密码至少需要 8 位字符",
+	"name must be at least 2 characters":     "昵称至少需要 2 个字符",
+	"please enter a valid email address":     "邮箱格式不正确，请检查后重试",
+	"passwords do not match":                 "两次输入的密码不一致",
+	"password must be at least 8 characters": "密码至少需要 8 位字符",
 	"this email is already registered. please sign in with your email and password instead": "该邮箱已注册，请直接用邮箱和密码登录",
-	"this email is already registered":                                      "该邮箱已注册，请直接登录",
-	"email already registered":                                              "该邮箱已注册，请直接登录",
-	"invalid email or password":                                             "邮箱或密码不正确",
-	"too many attempts. please try again later":                             "尝试次数过多，请稍后再试",
+	"this email is already registered":                "该邮箱已注册，请直接登录",
+	"email already registered":                        "该邮箱已注册，请直接登录",
+	"invalid email or password":                       "邮箱或密码不正确",
+	"email or password is incorrect":                  "邮箱或密码不正确",
+	"incorrect email or password":                     "邮箱或密码不正确",
+	"invalid credentials":                             "邮箱或密码不正确",
+	"too many attempts. please try again later":       "尝试次数过多，请稍后再试",
+	"too many login attempts. please try again later": "登录尝试次数过多，请稍后再试",
 }
 
 func normalizeEnglish(s string) string {

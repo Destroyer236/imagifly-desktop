@@ -78,6 +78,55 @@ func TestAccountBookViewFallsBackToFirst(t *testing.T) {
 	}
 }
 
+func TestExpiredAccountIsRetainedAndSkipped(t *testing.T) {
+	book := &accountBook{}
+	book.upsert(testUser("u1", "Alpha", "a@example.com"), nil, "session-1", true)
+	book.upsert(testUser("u2", "Beta", "b@example.com"), nil, "session-2", false)
+
+	first, ok := book.loginCandidate(nil)
+	if !ok || first.ID != "u1" {
+		t.Fatalf("first candidate = %#v ok=%v", first, ok)
+	}
+	if !book.markExpired(accountKey(&book.Accounts[0])) {
+		t.Fatal("markExpired did not match active account")
+	}
+
+	// The expired profile is still stored (email prefill), but selection moves on.
+	if len(book.Accounts) != 2 || !book.Accounts[0].Expired {
+		t.Fatalf("expired account should be retained: %#v", book.Accounts)
+	}
+	next, ok := book.loginCandidate(nil)
+	if !ok || next.ID != "u2" {
+		t.Fatalf("fallback candidate = %#v ok=%v", next, ok)
+	}
+
+	// A fresh login clears the expired marker.
+	updated := book.upsert(testUser("u1", "Alpha", "a@example.com"), nil, "session-1b", true)
+	if updated.Expired {
+		t.Fatalf("successful re-login must clear Expired: %#v", updated)
+	}
+}
+
+func TestLoginCandidateRespectsTriedSet(t *testing.T) {
+	book := &accountBook{Accounts: []storedAccount{
+		{ID: "u1", Session: "s1"},
+		{ID: "u2", Session: "s2"},
+	}}
+	first, ok := book.loginCandidate(nil)
+	if !ok || first.ID != "u1" {
+		t.Fatalf("first = %#v", first)
+	}
+	tried := map[string]bool{accountKey(&storedAccount{ID: "u1"}): true}
+	second, ok := book.loginCandidate(tried)
+	if !ok || second.ID != "u2" {
+		t.Fatalf("second = %#v ok=%v", second, ok)
+	}
+	tried[accountKey(&storedAccount{ID: "u2"})] = true
+	if _, ok := book.loginCandidate(tried); ok {
+		t.Fatal("all accounts tried should yield no candidate")
+	}
+}
+
 func TestAccountBookRemoveLegacyActiveBySession(t *testing.T) {
 	book := &accountBook{Accounts: []storedAccount{{Name: "Legacy", Session: "legacy-session"}}}
 	if removed := book.removeActive(); removed == nil || removed.Session != "legacy-session" {

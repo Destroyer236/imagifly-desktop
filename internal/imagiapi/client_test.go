@@ -197,6 +197,26 @@ func TestLocalizedErrorMessages(t *testing.T) {
 	}
 }
 
+func TestLoginCredentialErrorIsNotSessionExpired(t *testing.T) {
+	resp := &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{"Content-Type": []string{"application/json"}}}
+	for _, body := range []string{
+		`{"error":"Email or password is incorrect."}`,
+		`{"error":"Invalid email or password"}`,
+		`{"code":"invalid_credentials","error":"invalid credentials"}`,
+	} {
+		e := parseError(resp, []byte(body))
+		if e.Status != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want 401", e.Status)
+		}
+		if !strings.Contains(e.Message, "邮箱或密码不正确") {
+			t.Errorf("body %s => %q, want credential message", body, e.Message)
+		}
+		if strings.Contains(e.Message, "登录状态已失效") {
+			t.Errorf("login 401 must not be reported as expired session: %q", e.Message)
+		}
+	}
+}
+
 func TestRegistrationTokenRoundTrip(t *testing.T) {
 	ms := int64(1764000000000)
 	token, err := RegistrationToken(ms)
