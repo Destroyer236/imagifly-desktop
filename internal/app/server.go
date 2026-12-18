@@ -244,6 +244,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /local/profile/password", s.wrap(s.handlePassword, 30*time.Second))
 
 	// --- generation ------------------------------------------------------
+	mux.HandleFunc("GET /local/generations/turnstile", s.wrap(s.handleTurnstileStatus, 20*time.Second))
+	mux.HandleFunc("POST /local/generations/turnstile", s.wrap(s.handleTurnstileVerify, 30*time.Second))
 	mux.HandleFunc("POST /local/images/generate", s.wrap(s.handleGenerateImage, 240*time.Second))
 	mux.HandleFunc("POST /local/videos/generate", s.wrap(s.handleGenerateVideo, 240*time.Second))
 	mux.HandleFunc("GET /local/generations/tasks", s.wrap(s.handleTasks, 40*time.Second))

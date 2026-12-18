@@ -7,6 +7,8 @@ const ERROR_MESSAGES = {
   registrationtimestamp: '注册校验已失效，请返回重新注册',
   invalid_idempotency_key: '请求提交标识无效，请重试',
   generation_concurrency_limit: '并发任务已达上限，请等待当前任务完成',
+  generation_turnstile_required: '请在弹出的安全验证窗口完成验证后重试',
+  owned_reference_unavailable: '引用的参考素材已不可用，请重新上传后再生成',
   private_mode_requires_subscription: '仅自己可见需要 Pro / Max 订阅',
   invalid_image: '图片文件无效或过大，请更换图片后重试',
   too_large: '文件过大，请压缩或选择更小的文件后重试',

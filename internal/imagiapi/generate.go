@@ -10,6 +10,8 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"net/http"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,18 +31,19 @@ type Reference struct {
 
 // ImageOptions maps 1:1 to POST /api/images/generate (spec §5.1).
 type ImageOptions struct {
-	Prompt              string
-	NegativePrompt      string
-	Model               string
-	N                   int
-	Size                string
-	ResolutionTier      string
-	Steps               string
-	Quality             string
-	Ratio               string
-	OutputFormat        string
-	ResponseFormat      string
-	CommunityVisibility string
+	Prompt                string
+	NegativePrompt        string
+	Model                 string
+	N                     int
+	Size                  string
+	ResolutionTier        string
+	Steps                 string
+	Quality               string
+	Ratio                 string
+	OutputFormat          string
+	ResponseFormat        string
+	CommunityVisibility   string
+	TransparentBackground bool
 
 	// Extra carries parameters the upstream model catalog declares but this
 	// build has no typed field for (for example a newly added cameraMotion).
@@ -68,6 +71,7 @@ type VideoOptions struct {
 	Ratio          string
 	Quality        string
 	Seed           int64
+	ResponseFormat string
 
 	// Extra carries model-catalog parameters this build has no typed field for.
 	Extra map[string]string
@@ -118,6 +122,9 @@ func (c *Client) GenerateImage(ctx context.Context, o ImageOptions) (json.RawMes
 			fields[key] = value
 		}
 	}
+	if o.TransparentBackground {
+		fields["transparentBackground"] = true
+	}
 	mergeExtra(fields, o.Extra)
 
 	images := filterRefs(o.References, "image")
@@ -132,6 +139,8 @@ func (c *Client) GenerateImage(ctx context.Context, o ImageOptions) (json.RawMes
 			form.Set(k, value)
 		case int:
 			form.Set(k, fmt.Sprintf("%d", value))
+		case bool:
+			form.Set(k, strconv.FormatBool(value))
 		}
 	}
 	meta := make([]map[string]any, 0, len(images))
@@ -153,6 +162,9 @@ func (c *Client) GenerateVideo(ctx context.Context, o VideoOptions) (json.RawMes
 		return nil, &Error{Status: http.StatusBadRequest, Code: "EMPTY_PROMPT", Message: "提示词不能为空"}
 	}
 	normalizeBatch(&o.SubmissionID, &o.BatchID, &o.RequestIndex, &o.RequestCount)
+	if strings.TrimSpace(o.ResponseFormat) == "" {
+		o.ResponseFormat = "url"
+	}
 	idem := fmt.Sprintf("%s:%d", o.SubmissionID, o.RequestIndex)
 
 	fields := map[string]any{
@@ -173,6 +185,7 @@ func (c *Client) GenerateVideo(ctx context.Context, o VideoOptions) (json.RawMes
 		"size":           o.Size,
 		"ratio":          o.Ratio,
 		"quality":        o.Quality,
+		"responseFormat": o.ResponseFormat,
 		"batchId":        o.BatchID,
 	} {
 		if strings.TrimSpace(value) != "" {
@@ -205,14 +218,29 @@ func (c *Client) GenerateVideo(ctx context.Context, o VideoOptions) (json.RawMes
 	}
 	imageMeta := make([]map[string]any, 0)
 	videoMeta := make([]map[string]any, 0)
+	videoIndex := 0
 	for _, ref := range refs {
 		switch ref.Kind {
 		case "image":
 			form.Files = append(form.Files, FileField{Field: "referenceImages", Filename: ref.Filename, ContentType: ref.MIME, Data: ref.Data})
 			imageMeta = append(imageMeta, map[string]any{"name": ref.Filename, "mimeType": ref.MIME, "width": ref.Width, "height": ref.Height})
 		case "video":
+			videoIndex++
 			form.Files = append(form.Files, FileField{Field: "referenceVideos", Filename: ref.Filename, ContentType: ref.MIME, Data: ref.Data})
-			videoMeta = append(videoMeta, map[string]any{"name": ref.Filename, "mimeType": ref.MIME})
+			meta := map[string]any{
+				"index":            videoIndex,
+				"extension":        mediaExtension(ref.Filename),
+				"declaredMimeType": strings.ToLower(ref.MIME),
+				"inputBytes":       ref.SizeBytes,
+			}
+			if ref.SizeBytes == 0 {
+				meta["inputBytes"] = len(ref.Data)
+			}
+			if ref.Width > 0 && ref.Height > 0 {
+				meta["width"] = ref.Width
+				meta["height"] = ref.Height
+			}
+			videoMeta = append(videoMeta, meta)
 		case "audio":
 			form.Files = append(form.Files, FileField{Field: "referenceAudios", Filename: ref.Filename, ContentType: ref.MIME, Data: ref.Data})
 		case "firstFrame":
@@ -269,6 +297,19 @@ func DecodeImageSize(data []byte) (int, int) {
 	return cfg.Width, cfg.Height
 }
 
+// mediaExtension mirrors the site's metadata normalization: lower-cased file
+// extension with every non [a-z0-9] character removed.
+func mediaExtension(filename string) string {
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
+	var b strings.Builder
+	for _, r := range ext {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // --- extra (model-catalog driven) parameters --------------------------------
 
 // reservedFormFields are handled by the typed option structs above. Extra keys
@@ -278,8 +319,10 @@ var reservedFormFields = map[string]bool{
 	"workflowformat": true, "duration": true, "fps": true, "size": true, "ratio": true,
 	"quality": true, "seed": true, "resolutiontier": true, "steps": true,
 	"outputformat": true, "responseformat": true, "communityvisibility": true,
-	"batchid": true, "submissionid": true, "requestindex": true, "requestcount": true,
+	"transparentbackground": true,
+	"batchid":               true, "submissionid": true, "requestindex": true, "requestcount": true,
 	"referenceimages": true, "referenceimagemetadata": true, "referencevideos": true,
+	"referencevideometadata": true, "referencevideoranges": true, "referenceaudioranges": true,
 	"referenceaudios": true, "firstframe": true, "lastframe": true,
 	"ref_image": true, "ref_video": true, "ref_audio": true, "ref_first": true, "ref_last": true,
 }

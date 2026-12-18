@@ -42,6 +42,11 @@ const RESERVED_FORM_KEYS = new Set([
   'outputFormat',
   'responseFormat',
   'communityVisibility',
+  'transparentBackground',
+  'submissionId',
+  'batchId',
+  'requestIndex',
+  'requestCount',
 ]);
 
 const TOKENS = {

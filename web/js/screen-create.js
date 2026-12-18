@@ -7,14 +7,19 @@ import { extraParams, defaultExtraValue, prefersEnglishPrompt } from './model-sc
 
 const IMG_RATIOS = ['1:1', '4:3', '3:2', '16:9', '9:16', '2:3', '3:4', 'Auto'];
 const NEW_WINDOW_MS = 10 * 60 * 1000;
-const QUALITIES = [
-  { id: 'standard', label: '标准' },
-  { id: 'high', label: '高清' },
-];
 
 let pendingKind = 'image';
 let pendingAccept = 'image/*';
 let menuAbort = null;
+
+function newSubmissionId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    const v = ch === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 function currentVideoModel() {
   return modelInfo('video', S.compose.videoModel);
@@ -33,17 +38,43 @@ function imageRatios() {
   return list.length ? list : IMG_RATIOS;
 }
 
-function imageQualities() {
+// 新目录不再单独下发 qualityOptions：清晰度挂在每个 resolutionOption 上，
+// 且服务端规则是 1k=standard、其余档位=high。质量必须跟随档位，否则会出现
+// “选了 4K 却提交 standard”这类参数不一致。
+function imageTiers() {
+  return currentImageModel()?.resolutionOptions || [];
+}
+
+function imageTier() {
   const m = currentImageModel();
-  const opts = m?.qualityOptions;
-  const list = Array.isArray(opts)
-    ? opts
-        .map((q) => (typeof q === 'string' ? { id: q, label: q } : { id: String(q?.id ?? q?.value ?? ''), label: String(q?.label ?? q?.id ?? q?.value ?? '') }))
-        .filter((q) => q.id)
-    : [];
-  if (list.length) return list;
-  if (m && Number(m.highCost) && Number(m.highCost) !== Number(m.standardCost)) return QUALITIES;
-  return [QUALITIES[0]];
+  const tiers = imageTiers();
+  return tiers.find((t) => t.id === S.compose.resolutionTier)
+    || tiers.find((t) => t.id === m?.defaultResolutionTier)
+    || tiers[0]
+    || null;
+}
+
+function imageQuality(tier = imageTier()) {
+  const q = tier?.quality;
+  if (q === 'standard' || q === 'high') return q;
+  const id = tier?.id || S.compose.resolutionTier || '';
+  return id === '1k' ? 'standard' : 'high';
+}
+
+function applyImageSpec() {
+  const m = currentImageModel();
+  if (!m) return;
+  const tiers = imageTiers();
+  if (!tiers.some((t) => t.id === S.compose.resolutionTier)) {
+    S.compose.resolutionTier = m.defaultResolutionTier || tiers[0]?.id || '';
+  }
+  if (!S.compose.steps) {
+    S.compose.steps = String(m.defaultSteps || m.stepsOptions?.[0] || '');
+  }
+  if (!S.compose.ratio || !imageRatios().includes(S.compose.ratio)) {
+    S.compose.ratio = imageRatios()[0] || '1:1';
+  }
+  S.compose.quality = imageQuality();
 }
 
 function extrasSource() {
@@ -86,9 +117,17 @@ function workflowEntry() {
 function imageCost() {
   const m = currentImageModel();
   if (!m) return 0;
-  const unit = S.compose.quality === 'high' ? m.highCost ?? m.standardCost : m.standardCost;
+  const tier = imageTier();
+  const tierId = tier?.id || S.compose.resolutionTier || '';
+  const steps = S.compose.steps ? Number(S.compose.steps) : null;
+  const costs = Array.isArray(m.costs) ? m.costs : [];
+  const hit = costs.find((c) => c.resolutionTier === tierId
+      && (c.steps === null || c.steps === undefined || Number(c.steps) === steps))
+    || costs.find((c) => c.resolutionTier === tierId);
+  const fallback = imageQuality(tier) === 'high' ? (m.highCost ?? m.standardCost) : m.standardCost;
+  const unit = Number(hit?.imagiflyCredits ?? hit?.dreamifyCredits ?? fallback) || 0;
   const count = m.supportsImageCount ? Math.max(1, S.compose.n) : 1;
-  return (Number(unit) || 0) * count;
+  return unit * count;
 }
 
 function videoCost() {
@@ -184,10 +223,8 @@ function controlsHTML() {
     const tiers = m?.resolutionOptions || [];
     const steps = (m?.stepsOptions || []).map(String);
     const ratios = imageRatios();
-    const qualities = imageQualities();
     return `
       <div class="control-group wide"><span>比例</span><div class="chips">${ratios.map((r) => `<button class="chip ${S.compose.ratio === r ? 'selected' : ''}" data-act="create-ratio" data-value="${UI.esc(r)}">${UI.esc(r)}</button>`).join('')}</div></div>
-      <div class="control-group"><span>质量</span><div class="seg sm">${qualities.map((q) => `<button class="seg-item ${S.compose.quality === q.id ? 'selected' : ''}" data-act="create-quality" data-value="${UI.esc(q.id)}">${UI.esc(q.label)}</button>`).join('')}</div></div>
       ${m?.supportsImageCount ? `<div class="control-group"><span>张数</span><div class="stepper"><button data-act="n-dec">−</button><span>${S.compose.n}</span><button data-act="n-inc">＋</button></div></div>` : ''}
       ${tiers.length > 1 ? `<div class="control-group"><span>分辨率</span><div class="chips">${tiers.map((t) => `<button class="chip ${S.compose.resolutionTier === t.id ? 'selected' : ''}" data-act="create-tier" data-value="${t.id}">${t.label || t.id}</button>`).join('')}</div></div>` : ''}
       ${steps.length ? `<div class="control-group"><span>步数</span><div class="chips">${steps.map((s) => `<button class="chip ${String(S.compose.steps) === s ? 'selected' : ''}" data-act="create-steps" data-value="${s}">${s}</button>`).join('')}</div></div>` : ''}
@@ -514,6 +551,124 @@ function setBusy(view) {
   btn.innerHTML = `${UI.wavyRing(24, 2, 7, 4)}<span>提交中…</span>`;
 }
 
+const TURNSTILE_BRIDGE_ORIGIN = 'https://imagifly.net';
+const TURNSTILE_FALLBACK_SITE_KEY = '0x4AAAAAAEdrghTf6LbwHZcV';
+
+// 上游 Turnstile token 绑定 widget hostname。桌面主界面运行在 loopback，
+// 因此验证 iframe 必须由 WebView2 虚拟域名映射提供在 imagifly.net 源下。
+function ensureTurnstile(view, submissionId, force = false) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let cleanupMessage = () => {};
+    let sheet = null;
+
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      cleanupMessage();
+      if (sheet) sheet.close();
+      if (error) reject(error);
+      else resolve(true);
+    };
+
+    const bridgeURL = (siteKey, nonce) => {
+      const params = new URLSearchParams({
+        parent: location.origin,
+        siteKey: siteKey || TURNSTILE_FALLBACK_SITE_KEY,
+        nonce: String(nonce),
+      });
+      return `${TURNSTILE_BRIDGE_ORIGIN}/turnstile.html?${params}`;
+    };
+
+    const renderSheet = (siteKey) => {
+      sheet = UI.openSheet({
+        title: '安全验证',
+        subtitle: '上游要求完成人机验证，验证通过后会自动继续生成',
+        size: 'narrow',
+        body: `
+          <div class="turnstile-host" style="min-height:150px;display:flex;flex-direction:column;justify-content:center;gap:10px">
+            <iframe
+              title="Cloudflare 人机验证"
+              src="${bridgeURL(siteKey, Date.now())}"
+              style="width:100%;min-height:150px;border:0;background:transparent"
+              allow="cross-origin-isolated"
+              referrerpolicy="origin"></iframe>
+            <div class="turnstile-error" role="alert" style="display:none;color:#dc2626;font-size:13px;text-align:center"></div>
+          </div>`,
+        actions: '<button class="btn text" id="turnstile-cancel">取消生成</button>',
+        onClose: () => {
+          if (!settled) {
+            settled = true;
+            cleanupMessage();
+            reject(new Error('已取消人机验证'));
+          }
+        },
+      });
+      sheet.root.querySelector('#turnstile-cancel')?.addEventListener('click', () => sheet.close());
+
+      const iframe = sheet.root.querySelector('iframe');
+      const errorBox = sheet.root.querySelector('.turnstile-error');
+      const showError = (message) => {
+        if (!errorBox) return;
+        errorBox.textContent = message;
+        errorBox.style.display = message ? 'block' : 'none';
+      };
+
+      const onMessage = async (event) => {
+        if (event.origin !== TURNSTILE_BRIDGE_ORIGIN) return;
+        const data = event.data;
+        if (!data || data.source !== 'imagifly-turnstile-bridge') return;
+        if (data.type === 'error' || data.type === 'widget-error') {
+          showError('验证组件加载或校验失败，请重试。');
+          if (iframe) iframe.src = bridgeURL(siteKey, Date.now());
+          return;
+        }
+        if (data.type !== 'token' || !data.token) return;
+
+        showError('正在向上游确认验证结果…');
+        try {
+          await api('/local/generations/turnstile', {
+            method: 'POST',
+            body: { token: data.token, submissionId },
+          });
+          finish();
+        } catch (err) {
+          const info = UI.extractError(err);
+          showError(info.message || '验证未通过，请重试。');
+          // Token 一次性，失败后必须重新渲染 widget。
+          if (iframe) iframe.src = bridgeURL(siteKey, Date.now());
+        }
+      };
+      window.addEventListener('message', onMessage);
+      cleanupMessage = () => window.removeEventListener('message', onMessage);
+    };
+
+    (async () => {
+      let status = null;
+      if (!force) {
+        try {
+          status = await api('/local/generations/turnstile');
+        } catch {
+          // 旧后端或网络异常时不提前阻断；生成接口仍会返回明确错误。
+          resolve(false);
+          return;
+        }
+        if (!status?.required) {
+          resolve(false);
+          return;
+        }
+      } else {
+        try {
+          status = await api('/local/generations/turnstile');
+        } catch {
+          // 提交接口已经明确要求验证时，状态查询失败也允许用内置 sitekey 弹窗。
+        }
+      }
+      renderSheet(status?.siteKey || TURNSTILE_FALLBACK_SITE_KEY);
+    })();
+  });
+}
+
 async function doGenerate(view) {
   const mode = S.compose.mode;
   const prompt = (view.querySelector('#prompt')?.value || S.compose.prompt || '').trim();
@@ -539,46 +694,95 @@ async function doGenerate(view) {
   } catch {}
 
   setBusy(view);
-  const fd = new FormData();
   const c = S.compose;
-  fd.set('prompt', prompt);
-  fd.set('negativePrompt', c.negative || '');
-  if (mode === 'image') {
-    fd.set('model', c.imageModel);
-    fd.set('n', String(currentImageModel()?.supportsImageCount ? c.n || 1 : 1));
-    if (c.ratio) fd.set('ratio', c.ratio);
-    if (c.resolutionTier) fd.set('resolutionTier', c.resolutionTier);
-    if (c.steps) fd.set('steps', String(c.steps));
-    if (c.size) fd.set('size', c.size);
-    fd.set('quality', c.quality || 'standard');
-    if (c.visibility === 'private' && canPrivate()) fd.set('communityVisibility', 'private');
-    applyExtras(fd);
-    if (limit > 0) S.refs.forEach((r) => fd.append('ref_image', r.file, r.name));
-  } else {
-    const vm = currentVideoModel();
-    const spec = videoSpec();
-    fd.set('model', c.videoModel);
-    if (videoVariants(vm).length && c.variant) fd.set('variant', c.variant);
-    const wfs = workflowIds(vm);
-    if (wfs.length) fd.set('workflowFormat', wfs.includes(c.workflowFormat) ? c.workflowFormat : wfs[0]);
-    if (c.duration) fd.set('duration', c.duration);
-    if (c.fps) fd.set('fps', String(c.fps));
-    if (c.ratio) fd.set('ratio', c.ratio);
-    if (c.size) fd.set('size', c.size);
-    if (c.quality) fd.set('quality', c.quality);
-    if (c.seed) fd.set('seed', c.seed);
-    applyExtras(fd);
-    if (limit > 0) S.refs.forEach((r) => {
-      const field = r.kind === 'firstFrame' ? 'ref_first' : r.kind === 'lastFrame' ? 'ref_last' : r.kind === 'video' ? 'ref_video' : r.kind === 'audio' ? 'ref_audio' : 'ref_image';
-      fd.append(field, r.file, r.name);
-    });
-    if (spec?.size && !c.size) fd.set('size', spec.size);
-  }
+  // 上游把“一次 N 张”拆成 N 个 n=1 请求，共享 submissionId/batchId，并用
+  // requestIndex/requestCount 标识批次；n>1 与 requestCount=1 同时发送会被拒。
+  const submissionId = newSubmissionId();
+  const batchId = newSubmissionId();
+  const imageCount = mode === 'image' && currentImageModel()?.supportsImageCount
+    ? Math.max(1, Math.min(4, Number(c.n) || 1))
+    : 1;
 
   try {
+    await ensureTurnstile(view, submissionId);
+  } catch (err) {
+    UI.toast(err.message || '已取消人机验证', 'warn');
+    resetGenerateButton(view, mode === 'image' ? '生成图片' : '生成视频');
+    return;
+  }
+
+  const buildForm = (requestIndex, requestCount) => {
+    const fd = new FormData();
+    fd.set('prompt', prompt);
+    fd.set('negativePrompt', c.negative || '');
+    fd.set('submissionId', submissionId);
+    fd.set('batchId', batchId);
+    fd.set('requestIndex', String(requestIndex));
+    fd.set('requestCount', String(requestCount));
+    if (mode === 'image') {
+      const tier = imageTier();
+      const tierId = tier?.id || c.resolutionTier || '';
+      const customSize = (c.size || '').trim();
+      const isPixelSize = /^\d+\s*[x×*]\s*\d+$/i.test(customSize);
+      fd.set('model', c.imageModel);
+      fd.set('n', '1');
+      if (c.ratio) fd.set('ratio', c.ratio);
+      if (tierId) {
+        fd.set('resolutionTier', tierId);
+        if (!isPixelSize) fd.set('size', tierId);
+      }
+      if (c.steps) fd.set('steps', String(c.steps));
+      if (isPixelSize) fd.set('size', customSize);
+      fd.set('quality', imageQuality(tier));
+      if (c.visibility === 'private' && canPrivate()) fd.set('communityVisibility', 'private');
+      applyExtras(fd);
+      if (limit > 0) S.refs.forEach((r) => fd.append('ref_image', r.file, r.name));
+    } else {
+      const vm = currentVideoModel();
+      const spec = videoSpec();
+      fd.set('model', c.videoModel);
+      if (videoVariants(vm).length && c.variant) fd.set('variant', c.variant);
+      const wfs = workflowIds(vm);
+      if (wfs.length) fd.set('workflowFormat', wfs.includes(c.workflowFormat) ? c.workflowFormat : wfs[0]);
+      if (c.duration) fd.set('duration', c.duration);
+      if (c.fps) fd.set('fps', String(c.fps));
+      if (c.ratio) fd.set('ratio', c.ratio);
+      if (c.size) fd.set('size', c.size);
+      if (c.quality) fd.set('quality', c.quality);
+      if (c.seed) fd.set('seed', c.seed);
+      fd.set('responseFormat', 'url');
+      applyExtras(fd);
+      if (limit > 0) S.refs.forEach((r) => {
+        const field = r.kind === 'firstFrame' ? 'ref_first' : r.kind === 'lastFrame' ? 'ref_last' : r.kind === 'video' ? 'ref_video' : r.kind === 'audio' ? 'ref_audio' : 'ref_image';
+        fd.append(field, r.file, r.name);
+      });
+      if (spec?.size && !c.size) fd.set('size', spec.size);
+    }
+    return fd;
+  };
+
+  const submitOnce = async () => {
     const url = mode === 'image' ? '/local/images/generate' : '/local/videos/generate';
-    const data = await api(url, { method: 'POST', form: fd });
-    const gen = data?.generation;
+    let data;
+    let gens = [];
+    let partialMessage = '';
+    if (mode === 'image' && imageCount > 1) {
+      const results = await Promise.allSettled(
+        Array.from({ length: imageCount }, (_, i) => api(url, { method: 'POST', form: buildForm(i + 1, imageCount) })),
+      );
+      const fulfilled = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+      const rejected = results.filter((r) => r.status === 'rejected').map((r) => r.reason);
+      if (!fulfilled.length) throw rejected[0] || new Error('提交失败');
+      data = fulfilled[fulfilled.length - 1];
+      gens = fulfilled.map((d) => d?.generation).filter(Boolean);
+      if (rejected.length) {
+        partialMessage = `${fulfilled.length}/${imageCount} 张提交成功，其余失败：${rejected[0]?.message || '请稍后重试'}`;
+      }
+    } else {
+      data = await api(url, { method: 'POST', form: buildForm(1, 1) });
+      if (data?.generation) gens = [data.generation];
+    }
+    const gen = gens[0] || data?.generation;
     if (data?.user?.credits !== undefined) {
       S.user.credits = data.user.credits;
       R.paintCredits();
@@ -587,16 +791,36 @@ async function doGenerate(view) {
       api('/local/community/remix', { method: 'POST', body: { communityGenerationId: S.compose.source.communityId, generationId: gen.id } }).catch(() => {});
       S.compose.source = null;
     }
+    gens.forEach((g) => {
+      if (!g?.id) return;
+      S.compose.watchIds = [...new Set([...(S.compose.watchIds || []), String(g.id)])].slice(-8);
+    });
     if (gen?.id) {
-      S.compose.watchIds = [...new Set([...(S.compose.watchIds || []), String(gen.id)])].slice(-8);
       S.compose.revealId = '';
       S.compose.revealSeen = false;
     }
-    UI.toast(mode === 'image' ? '已提交图片生成' : '已提交视频生成', 'ok', {
-      label: '查看',
-      fn: () => gen?.id && R.navigate('library'),
-    });
+    if (partialMessage) {
+      UI.toast(partialMessage, 'error');
+    } else {
+      const label = mode === 'image' && imageCount > 1 ? `已提交 ${imageCount} 个图片任务` : mode === 'image' ? '已提交图片生成' : '已提交视频生成';
+      UI.toast(label, 'ok', {
+        label: '查看',
+        fn: () => gen?.id && R.navigate('library'),
+      });
+    }
     await R.refreshTasks(true);
+  };
+
+  try {
+    try {
+      await submitOnce();
+    } catch (err) {
+      const gate = UI.extractError(err);
+      if (gate.code !== 'GENERATION_TURNSTILE_REQUIRED') throw err;
+      // 状态接口可能有缓存/延迟：以生成接口的 403 为准，验证后复用同一 submissionId。
+      await ensureTurnstile(view, submissionId, true);
+      await submitOnce();
+    }
   } catch (err) {
     const info = UI.extractError(err);
     let msg = info.message || '提交失败';
@@ -822,6 +1046,7 @@ export async function renderCreate(view) {
       return;
     }
   }
+  applyImageSpec();
   view.innerHTML = template();
   bindOnce(view);
   updateCreateTasks();
@@ -843,15 +1068,18 @@ export const createActions = {
       const wfs = (vm?.workflowFormats || []).map((w) => w.id);
       if (wfs.length && !wfs.includes(S.compose.workflowFormat)) S.compose.workflowFormat = wfs[0];
     } else {
-      if (!IMG_RATIOS.includes(S.compose.ratio)) S.compose.ratio = '1:1';
       S.compose.size = '';
+      applyImageSpec();
     }
     S.refs = [];
     refreshComposer(document.getElementById('view'));
   },
   'create-ratio': (d) => { S.compose.ratio = d.value; refreshComposer(document.getElementById('view')); },
-  'create-quality': (d) => { S.compose.quality = d.value; refreshComposer(document.getElementById('view')); },
-  'create-tier': (d) => { S.compose.resolutionTier = d.value; refreshComposer(document.getElementById('view')); },
+  'create-tier': (d) => {
+    S.compose.resolutionTier = d.value;
+    S.compose.quality = imageQuality();
+    refreshComposer(document.getElementById('view'));
+  },
   'create-steps': (d) => { S.compose.steps = d.value; refreshComposer(document.getElementById('view')); },
   'create-wf': (d) => { S.compose.workflowFormat = d.value; S.refs = []; refreshComposer(document.getElementById('view')); },
   'create-duration': (d) => { S.compose.duration = d.value; refreshComposer(document.getElementById('view')); },
@@ -902,6 +1130,8 @@ export const createActions = {
       S.compose.resolutionTier = im.defaultResolutionTier || im.resolutionOptions?.[0]?.id || '';
       S.compose.steps = String(im.defaultSteps || im.stepsOptions?.[0] || '');
       S.compose.size = '';
+      if (!imageRatios().includes(S.compose.ratio)) S.compose.ratio = imageRatios()[0] || '1:1';
+      S.compose.quality = imageQuality();
     }
     const vm = currentVideoModel();
     if (S.compose.mode === 'video' && vm) {

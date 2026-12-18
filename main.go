@@ -22,7 +22,7 @@ import (
 //go:embed web
 var webBundle embed.FS
 
-const version = "1.2.39"
+const version = "1.2.40"
 
 func main() {
 	enableDPIAwareness()
@@ -52,6 +52,10 @@ func main() {
 	base, err := srv.Listen()
 	if err != nil {
 		log.Fatal("无法启动本地服务: ", err)
+	}
+	bridgeDir, bridgeErr := srv.MaterializeTurnstileBridge()
+	if bridgeErr != nil {
+		log.Printf("turnstile bridge materialize failed: %v", bridgeErr)
 	}
 
 	if *selftest {
@@ -95,6 +99,11 @@ func main() {
 		}
 		if w := webview2.NewWithOptions(opts); w != nil {
 			defer w.Destroy()
+			if bridgeErr == nil {
+				if err := enableTurnstileBridge(w, bridgeDir); err != nil {
+					log.Printf("turnstile bridge disabled: %v", err)
+				}
+			}
 			applyCustomWindowChrome(w.Window())
 			setWindowChromeTheme(w.Window(), cfg.Theme == "dark")
 			_ = w.Bind("nativeTheme", func(theme string) {

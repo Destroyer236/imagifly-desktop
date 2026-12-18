@@ -456,6 +456,11 @@ func readImageOptions(r *http.Request) (imagiapi.ImageOptions, error) {
 		o.OutputFormat = formValue(r, "outputFormat")
 		o.ResponseFormat = formValue(r, "responseFormat")
 		o.CommunityVisibility = formValue(r, "communityVisibility")
+		o.TransparentBackground = boolFormValue(r, "transparentBackground")
+		o.SubmissionID = formValue(r, "submissionId")
+		o.BatchID = formValue(r, "batchId")
+		o.RequestIndex = atoiDefault(formValue(r, "requestIndex"), 0)
+		o.RequestCount = atoiDefault(formValue(r, "requestCount"), 0)
 		o.Extra = formExtras(r)
 		refs, err := collectReferences(r.MultipartForm)
 		if err != nil {
@@ -464,19 +469,24 @@ func readImageOptions(r *http.Request) (imagiapi.ImageOptions, error) {
 		o.References = refs
 	} else {
 		var in struct {
-			Prompt              string            `json:"prompt"`
-			NegativePrompt      string            `json:"negativePrompt"`
-			Model               string            `json:"model"`
-			N                   int               `json:"n"`
-			Size                string            `json:"size"`
-			ResolutionTier      string            `json:"resolutionTier"`
-			Steps               string            `json:"steps"`
-			Quality             string            `json:"quality"`
-			Ratio               string            `json:"ratio"`
-			OutputFormat        string            `json:"outputFormat"`
-			ResponseFormat      string            `json:"responseFormat"`
-			CommunityVisibility string            `json:"communityVisibility"`
-			Extra               map[string]string `json:"extra"`
+			Prompt                string            `json:"prompt"`
+			NegativePrompt        string            `json:"negativePrompt"`
+			Model                 string            `json:"model"`
+			N                     int               `json:"n"`
+			Size                  string            `json:"size"`
+			ResolutionTier        string            `json:"resolutionTier"`
+			Steps                 string            `json:"steps"`
+			Quality               string            `json:"quality"`
+			Ratio                 string            `json:"ratio"`
+			OutputFormat          string            `json:"outputFormat"`
+			ResponseFormat        string            `json:"responseFormat"`
+			CommunityVisibility   string            `json:"communityVisibility"`
+			TransparentBackground bool              `json:"transparentBackground"`
+			SubmissionID          string            `json:"submissionId"`
+			BatchID               string            `json:"batchId"`
+			RequestIndex          int               `json:"requestIndex"`
+			RequestCount          int               `json:"requestCount"`
+			Extra                 map[string]string `json:"extra"`
 		}
 		if err := decodeJSON(r, &in); err != nil {
 			return o, err
@@ -485,6 +495,9 @@ func readImageOptions(r *http.Request) (imagiapi.ImageOptions, error) {
 		o.N, o.ResolutionTier, o.Steps = in.N, in.ResolutionTier, in.Steps
 		o.Quality, o.Ratio, o.OutputFormat = in.Quality, in.Ratio, in.OutputFormat
 		o.ResponseFormat, o.CommunityVisibility = in.ResponseFormat, in.CommunityVisibility
+		o.TransparentBackground = in.TransparentBackground
+		o.SubmissionID, o.BatchID = in.SubmissionID, in.BatchID
+		o.RequestIndex, o.RequestCount = in.RequestIndex, in.RequestCount
 		o.Extra = imagiapi.CleanExtra(in.Extra)
 	}
 	if strings.TrimSpace(o.Prompt) == "" {
@@ -515,6 +528,11 @@ func readVideoOptions(r *http.Request) (imagiapi.VideoOptions, error) {
 		o.Size = formValue(r, "size")
 		o.Ratio = formValue(r, "ratio")
 		o.Quality = formValue(r, "quality")
+		o.ResponseFormat = formValue(r, "responseFormat")
+		o.SubmissionID = formValue(r, "submissionId")
+		o.BatchID = formValue(r, "batchId")
+		o.RequestIndex = atoiDefault(formValue(r, "requestIndex"), 0)
+		o.RequestCount = atoiDefault(formValue(r, "requestCount"), 0)
 		o.Seed, _ = strconv.ParseInt(formValue(r, "seed"), 10, 64)
 		o.Extra = formExtras(r)
 		refs, err := collectReferences(r.MultipartForm)
@@ -535,6 +553,11 @@ func readVideoOptions(r *http.Request) (imagiapi.VideoOptions, error) {
 			Ratio          string            `json:"ratio"`
 			Quality        string            `json:"quality"`
 			Seed           int64             `json:"seed"`
+			ResponseFormat string            `json:"responseFormat"`
+			SubmissionID   string            `json:"submissionId"`
+			BatchID        string            `json:"batchId"`
+			RequestIndex   int               `json:"requestIndex"`
+			RequestCount   int               `json:"requestCount"`
 			Extra          map[string]string `json:"extra"`
 		}
 		if err := decodeJSON(r, &in); err != nil {
@@ -544,6 +567,9 @@ func readVideoOptions(r *http.Request) (imagiapi.VideoOptions, error) {
 		o.Variant, o.WorkflowFormat, o.Duration = in.Variant, in.WorkflowFormat, in.Duration
 		o.FPS, o.Size, o.Ratio = in.FPS, in.Size, in.Ratio
 		o.Quality, o.Seed = in.Quality, in.Seed
+		o.ResponseFormat = in.ResponseFormat
+		o.SubmissionID, o.BatchID = in.SubmissionID, in.BatchID
+		o.RequestIndex, o.RequestCount = in.RequestIndex, in.RequestCount
 		o.Extra = imagiapi.CleanExtra(in.Extra)
 	}
 	if strings.TrimSpace(o.Prompt) == "" {
@@ -601,6 +627,15 @@ func formValue(r *http.Request, key string) string {
 		return strings.TrimSpace(v[0])
 	}
 	return ""
+}
+
+func boolFormValue(r *http.Request, key string) bool {
+	switch strings.ToLower(formValue(r, key)) {
+	case "1", "true", "on", "yes":
+		return true
+	default:
+		return false
+	}
 }
 
 // formExtras picks up model-catalog parameters that this build has no typed
