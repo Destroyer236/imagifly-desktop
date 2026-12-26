@@ -179,6 +179,7 @@ const ENGLISH_FIRST = [
   /^gpt-image/i,
   /^nano-banana/i,
   /^grok-imagine/i,
+  /^muse/i,
   /^wai-sdxl/i,
   /^z-image/i,
   /^flux/i,
@@ -205,9 +206,11 @@ export function promptLanguage(spec) {
   if (declared.startsWith('en')) return 'en';
   if (declared.startsWith('zh')) return 'zh';
   const id = String(spec.id || '');
-  if (ENGLISH_FIRST.some((re) => re.test(id))) return 'en';
   if (CHINESE_FIRST.some((re) => re.test(id))) return 'zh';
-  return '';
+  if (ENGLISH_FIRST.some((re) => re.test(id))) return 'en';
+  // 上游新增的模型尚未声明语言时也提供「译成英文」入口：
+  // 翻译是本地能力，不依赖模型白名单，避免新模型一上线就用不了翻译。
+  return 'en';
 }
 
 export function prefersEnglishPrompt(spec) {

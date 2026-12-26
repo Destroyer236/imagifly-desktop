@@ -14,6 +14,7 @@ import { renderDownloads, downloadActions } from './screen-downloads.js';
 import { startUpdateWatcher } from './update-check.js';
 import { prefsTabsHTML } from './prefs-tabs.js';
 import { taskActions } from './task.js';
+import { prewarmTurnstile, stopTurnstile } from './turnstile.js';
 
 const ROUTES = {
   create: { title: '创作', sub: '写下画面，交给模型', icon: 'sparkle', render: renderCreate, actions: createActions, updateTasks: updateCreateTasks },
@@ -301,6 +302,7 @@ async function refreshSession() {
 }
 
 function clearLocalAndLogin() {
+  stopTurnstile();
   resetSession();
   showLogin('login');
 }
@@ -472,6 +474,8 @@ async function afterLogin() {
   try {
     const sess = await api('/local/session');
     if (sess?.user) setSession(sess.user, sess.billing);
+    // 尽早开始后台预热人机验证，与模型目录/首屏渲染并行。
+    prewarmTurnstile();
     await loadModels();
     UI.toast(`已登录：${S.user?.name || S.user?.email || ''}`, 'ok');
     await enterApp();
@@ -515,6 +519,7 @@ const sharedActions = {
       res = await api('/local/auth/logout', { method: 'POST', body: {} });
     } catch {}
     resetSession();
+    stopTurnstile();
     if (res?.loggedIn) {
       UI.toast('已切换到下一个账号', 'ok');
       await afterLogin();
@@ -640,6 +645,8 @@ async function boot() {
     paintWindowVersion();
     if (sess && sess.user) {
       setSession(sess.user, sess.billing);
+      // 一确认登录态就开始后台预热 Turnstile，等提示词写完 token 通常已就绪。
+      prewarmTurnstile();
       await modelsPromise;
       await enterApp();
       warmCache();

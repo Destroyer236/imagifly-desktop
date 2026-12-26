@@ -1851,3 +1851,33 @@ html[data-custom-bg="on"] .scrim { backdrop-filter: none; }
 }
 html[data-custom-bg="on"] :is(.card.hero::before, .credit-hero::before, .about-hero::before) { opacity: 0; }
 html[data-custom-bg="on"] :is(.latest-flag, .new-corner) { backdrop-filter: none; }
+
+/* Turnstile 安全验证：常驻挂载但隐藏，预热好的 widget 不随弹窗反复重建；
+   真正需要用户介入时才显示。 */
+.ts-gate {
+  position: fixed; inset: 0; z-index: -1;
+  visibility: hidden; pointer-events: none;
+}
+.ts-gate.open { z-index: 60; visibility: visible; }
+.ts-stage {
+  min-height: 150px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+}
+.ts-frame-slot { width: 100%; display: flex; justify-content: center; }
+.ts-frame-slot iframe { width: 100%; height: 150px; border: 0; background: transparent; display: block; }
+.ts-hint {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--on-surface-variant);
+}
+.ts-hint[hidden] { display: none; }
+.ts-spin {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid currentColor; border-top-color: transparent;
+  animation: ts-spin .8s linear infinite;
+}
+@keyframes ts-spin { to { transform: rotate(360deg); } }
+.ts-error {
+  margin-top: 8px; text-align: center;
+  font-size: 13px; color: var(--error, #f87171);
+}
+.ts-error[hidden] { display: none; }

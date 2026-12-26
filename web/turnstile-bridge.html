@@ -14,32 +14,37 @@
     body {
       display: grid;
       place-items: center;
-      padding: 12px;
+      padding: 8px;
       box-sizing: border-box;
-      color: #1f2937;
+      color: #eef1f6;
     }
     #box { min-width: 300px; max-width: 100%; }
     #state {
-      margin-top: 10px;
+      margin-top: 8px;
       text-align: center;
       font-size: 13px;
-      color: #6b7280;
+      color: #c3c8d2;
     }
-    #state.error { color: #dc2626; }
+    #state:empty { display: none; }
+    #state.error { color: #f87171; }
   </style>
 </head>
 <body>
   <div>
     <div id="box"></div>
-    <div id="state">正在加载安全验证…</div>
+    <div id="state"></div>
   </div>
   <script>
     (function () {
       var params = new URLSearchParams(location.search);
       var parentOrigin = params.get('parent') || '';
       var siteKey = params.get('siteKey') || '0x4AAAAAAEdrghTf6LbwHZcV';
+      // persistent=1：常驻后台预热，token 用掉后由父页面通知 reset 继续生成下一枚。
+      // 不带该参数时保持旧的一次性弹窗行为。
+      var persistent = params.get('persistent') === '1';
       var stateEl = document.getElementById('state');
       var boxEl = document.getElementById('box');
+      var widgetId = null;
       var finished = false;
 
       function allowedParent(value) {
@@ -58,31 +63,58 @@
       }
 
       function setState(text, isError) {
+        if (persistent) {
+          // 预热模式下由父页面统一展示进度，桥页内不再重复显示文案。
+          stateEl.textContent = '';
+          stateEl.className = '';
+          return;
+        }
         stateEl.textContent = text;
         stateEl.className = isError ? 'error' : '';
       }
 
       function fail(message) {
-        if (finished) return;
-        finished = true;
+        if (!persistent && finished) return;
         setState(message || '安全验证失败，请重试。', true);
         post({ type: 'error', message: message || 'TURNSTILE_ERROR' });
       }
 
       function tokenReady(token) {
-        if (!token || finished) return;
-        finished = true;
+        if (!token) return;
+        if (!persistent) {
+          if (finished) return;
+          finished = true;
+        }
         window.__imagiflyTurnstileToken = token;
-        setState('验证完成，正在提交…');
+        window.__imagiflyTurnstileAt = Date.now();
+        setState('验证完成');
         post({ type: 'token', token: token });
       }
 
       window.imagiflyTurnstileToken = tokenReady;
-      window.imagiflyTurnstileError = function () {
+      window.imagiflyTurnstileError = function (code) {
+        if (persistent) {
+          setState('', false);
+          post({ type: 'widget-error', message: String(code || '') });
+          return;
+        }
         finished = false;
         setState('验证失败，请重试。', true);
         post({ type: 'widget-error' });
       };
+
+      window.addEventListener('message', function (event) {
+        var data = event.data;
+        if (!data || data.source !== 'imagifly-turnstile-parent') return;
+        if (!allowedParent(parentOrigin) || event.origin !== parentOrigin) return;
+        if (!widgetId || !window.turnstile) return;
+        if (data.type === 'reset') {
+          try {
+            window.turnstile.reset(widgetId);
+            setState('正在验证…', false);
+          } catch (_) {}
+        }
+      });
 
       function render() {
         if (!window.turnstile) {
@@ -90,22 +122,34 @@
           return;
         }
         try {
-          window.turnstile.render(boxEl, {
+          widgetId = window.turnstile.render(boxEl, {
             sitekey: siteKey,
             action: 'generate',
             language: 'zh-CN',
             callback: tokenReady,
             'error-callback': window.imagiflyTurnstileError,
             'expired-callback': function () {
+              if (persistent) {
+                post({ type: 'expired' });
+                return;
+              }
               finished = false;
               setState('验证已过期，请重新验证。');
             },
             'timeout-callback': function () {
+              if (persistent) {
+                post({ type: 'expired' });
+                return;
+              }
               finished = false;
               setState('验证超时，请重新验证。', true);
-            }
+            },
+            'refresh-expired': 'auto',
+            'refresh-timeout': 'auto',
+            'retry': 'auto',
+            'retry-interval': 3000
           });
-          setState('');
+          setState('正在加载安全验证…', false);
           post({ type: 'ready' });
         } catch (e) {
           fail(e && e.message ? e.message : '验证组件初始化失败。');
